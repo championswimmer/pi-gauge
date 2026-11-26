@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD43B"/><stop offset="1" stop-color="#F08C00"/></linearGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14161C"/><stop offset="1" stop-color="#0A0B0F"/></linearGradient>
+<radialGradient id="glow" cx="300" cy="315" r="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F08C00" stop-opacity=".25"/><stop offset="1" stop-color="#F08C00" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1200" height="630" fill="url(#bg)"/>
+<rect width="1200" height="630" fill="url(#glow)"/>
+<g transform="translate(110 115) scale(0.78125)">
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<g fill="none" stroke="#1F1300" stroke-linecap="round" stroke-linejoin="round">
+<path d="M150 382 A150 150 0 1 1 362 382" stroke-width="44"/>
+<path d="M256 276 L316 214" stroke-width="40"/>
+</g>
+<circle cx="256" cy="276" r="36" fill="#1F1300"/></g>
+<g font-family="Inter, Helvetica, Arial, sans-serif">
+<text x="570" y="305" font-size="108" font-weight="700" fill="#FFFFFF">pi-gauge</text>
+<rect x="574" y="337" width="72" height="6" rx="3" fill="#FFD43B"/>
+<text x="572" y="400" font-size="36" fill="#C9CCD6">Live tokens/sec and latency</text>
+</g>
+</svg>

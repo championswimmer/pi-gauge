@@ -1,4 +1,4 @@
-# pi-gauge
+# <img src="https://raw.githubusercontent.com/championswimmer/pi-gauge/main/assets/icon.png" width="44" height="44" align="absmiddle" alt=""> pi-gauge
 
 [![npm version](https://img.shields.io/npm/v/pi-gauge?style=flat-square)](https://www.npmjs.com/package/pi-gauge)
 [![npm downloads](https://img.shields.io/npm/dm/pi-gauge?style=flat-square)](https://www.npmjs.com/package/pi-gauge)

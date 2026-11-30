@@ -141,7 +141,7 @@ tab-complete in the TUI (`/gauge m` → `mode`, `/gauge mode ` → `e2e|stream`)
 | `/gauge mode e2e\|stream` | Switch the t/s denominator |
 | `/gauge display pill\|icon` | Bracketed pill vs bare compact |
 | `/gauge icons emoji\|nerd` | Emoji glyphs vs Nerd Font glyphs |
-| `/gauge graph [model]` | History chart: per-call TPS + TTFT bars for this session (TUI overlay; text summary elsewhere). `←→` cycles the model filter, `↑↓`/`PgUp`/`PgDn` scroll, `esc` closes |
+| `/gauge graph [model]` | Per-call TPS and TTFT history. In the TUI, `←→` switches agents and `f`/`F` cycles the model filter; outside the TUI, prints a summary of the current session |
 
 Every change saves immediately and re-renders the status bar if metrics exist.
 
@@ -154,10 +154,17 @@ and it survives session resume. `/gauge graph` renders it:
 
 - TUI: bordered overlay with per-call TPS bars (denominator follows your
   `mode e2e|stream` setting) stacked over per-call TTFT bars, footer averages,
-  `←→` cycles the model filter (`all → model…`), `↑↓`/`PgUp`/`PgDn` scroll
-  long sessions, `esc` closes. `/gauge graph gpt-5.4` pre-filters.
+  and the currently selected agent. `←→` cycles between the main agent and
+  subagents with recorded samples, `f`/`F` cycles the model filter forward/back,
+  `↑↓`/`PgUp`/`PgDn` scroll, and `esc` closes. `/gauge graph gpt-5.4`
+  pre-filters each agent's graph when that model is present.
 - Outside the TUI (`--print`, rpc/json): prints a per-model text summary
   (calls, avg t/s, avg TTFT) instead of the overlay.
+
+Subagent graphs use the session history saved by `pi-subagent-manager`.
+Enable `pi-gauge` in the manager's internal subagent extension settings to
+record future calls there; graphs cannot recover calls made before it was
+enabled. Reopen `/gauge graph` to load newly saved samples.
 
 Sessions from before this feature simply show "no samples yet".
 

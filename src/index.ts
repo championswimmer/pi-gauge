@@ -31,7 +31,8 @@ import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { matchesKey, visibleWidth, type AutocompleteItem, type Component } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth, type AutocompleteItem, type Component } from "@earendil-works/pi-tui";
+import { listSubagents, readSubagentBranch } from "./subagent-data.js";
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -687,7 +688,7 @@ export function renderGraph(samples: GaugeSample[], opts: GraphOpts): GraphLine[
 	});
 	lines.push({
 		kind: "legend",
-		text: `filter < ${opts.filter} > · ↑↓ scroll · ←→ filter · esc close`,
+		text: `filter < ${opts.filter} > · f/F filter · ↑↓ scroll · esc close`,
 	});
 	return lines;
 }
@@ -716,30 +717,39 @@ export function summarizeSamples(samples: GaugeSample[], mode: MeasurementMode):
 const GRAPH_WIDTH = 72;
 const GRAPH_MAX_ROWS = 8;
 
-/**
- * Bordered history overlay: renderGraph() output with theme colors plus
- * filter/scroll state. ←→ cycles all → model…, ↑↓/PgUp/PgDn scroll the
- * window, esc closes. Read-only — no save path.
- */
+interface GaugeGraphPage {
+	label: string;
+	samples: GaugeSample[];
+}
+
+/** Read-only history overlay with agent, model filter and scroll controls. */
 class GaugeGraph implements Component {
+	private pageIdx = 0;
 	private filterIdx = 0; // 0 = all, else models[filterIdx - 1]
 	private offset = 0;
-	private models: string[];
+	private models: string[] = [];
 
 	constructor(
 		private theme: Theme,
-		private samples: GaugeSample[],
+		private pages: GaugeGraphPage[],
 		private mode: MeasurementMode,
 		private done: (result: boolean) => void,
-		initialFilter?: string,
+		private initialFilter?: string,
 	) {
-		this.models = distinctModels(samples);
-		if (initialFilter) {
-			const found = this.models.findIndex(
-				(m) => m.toLowerCase() === initialFilter.toLowerCase(),
-			);
-			if (found >= 0) this.filterIdx = found + 1;
-		}
+		this.selectPage(0);
+	}
+
+	private get page(): GaugeGraphPage {
+		return this.pages[this.pageIdx]!;
+	}
+
+	private selectPage(index: number): void {
+		this.pageIdx = (index + this.pages.length) % this.pages.length;
+		this.models = distinctModels(this.page.samples);
+		this.filterIdx = this.models.findIndex(
+			(model) => model.toLowerCase() === this.initialFilter,
+		) + 1;
+		this.offset = 0;
 	}
 
 	private get filter(): string {
@@ -748,8 +758,8 @@ class GaugeGraph implements Component {
 
 	private get filteredCount(): number {
 		return this.filter === "all"
-			? this.samples.length
-			: this.samples.filter((s) => sampleLabel(s) === this.filter).length;
+			? this.page.samples.length
+			: this.page.samples.filter((s) => sampleLabel(s) === this.filter).length;
 	}
 
 	handleInput(data: string): void {
@@ -758,11 +768,12 @@ class GaugeGraph implements Component {
 			return;
 		}
 		const cycle = this.models.length + 1;
-		if (matchesKey(data, "left")) {
-			this.filterIdx = (this.filterIdx + cycle - 1) % cycle;
-			this.offset = 0;
-		} else if (matchesKey(data, "right")) {
-			this.filterIdx = (this.filterIdx + 1) % cycle;
+		if (matchesKey(data, "left") || matchesKey(data, "right")) {
+			if (this.pages.length > 1) {
+				this.selectPage(this.pageIdx + (matchesKey(data, "left") ? -1 : 1));
+			}
+		} else if (data === "f" || data === "F") {
+			this.filterIdx = (this.filterIdx + (data === "F" ? cycle - 1 : 1)) % cycle;
 			this.offset = 0;
 		} else if (matchesKey(data, "up")) {
 			this.offset = Math.max(0, this.offset - 1);
@@ -785,7 +796,7 @@ class GaugeGraph implements Component {
 		// Row layout: `#12 ` (4) + bar + ` ` + value (8) + ` ` + tag (≤19)
 		// + 2 chars margin → barW = innerW − 35.
 		const barW = Math.max(10, innerW - 35);
-		const graph = renderGraph(this.samples, {
+		const graph = renderGraph(this.page.samples, {
 			mode: this.mode,
 			filter: this.filter,
 			width: barW,
@@ -812,6 +823,11 @@ class GaugeGraph implements Component {
 
 		const lines: string[] = [];
 		lines.push(border(`╭${"─".repeat(innerW)}╮`));
+		const label = this.page.label.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+		const position = ` (${this.pageIdx + 1}/${this.pages.length})`;
+		const navigation = this.pages.length > 1 ? " · ←→ agent" : "";
+		const width = innerW - 1 - visibleWidth(position + navigation);
+		lines.push(row(th.fg("accent", ` ${truncateToWidth(label, width)}${position}${navigation}`)));
 		for (const l of graph) lines.push(row(paint(l)));
 		lines.push(border(`╰${"─".repeat(innerW)}╯`));
 		return lines;
@@ -986,9 +1002,14 @@ export default function (pi: ExtensionAPI) {
 					ctx.ui.notify(summarizeSamples(samples, settings.measurementMode), "info");
 					return;
 				}
+				const pages: GaugeGraphPage[] = [{ label: "Main agent (/root)", samples }];
+				for (const agent of listSubagents(ctx.sessionManager)) {
+					const agentSamples = loadSamples(readSubagentBranch(ctx.sessionManager, agent));
+					if (agentSamples.length > 0) pages.push({ label: agent.path, samples: agentSamples });
+				}
 				await ctx.ui.custom<boolean>(
 					(_tui, theme, _kb, done) =>
-						new GaugeGraph(theme, samples, settings.measurementMode, done, rawValue),
+						new GaugeGraph(theme, pages, settings.measurementMode, done, rawValue),
 					{
 						overlay: true,
 						overlayOptions: { anchor: "center", width: GRAPH_WIDTH + 4, maxHeight: "90%" },

@@ -28,7 +28,8 @@
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { listSubagents, readSubagentBranch } from "./subagent-data.js";
 export const DEFAULTS = {
     showThroughput: true,
     showLatency: true,
@@ -549,7 +550,7 @@ export function renderGraph(samples, opts) {
     });
     lines.push({
         kind: "legend",
-        text: `filter < ${opts.filter} > · ↑↓ scroll · ←→ filter · esc close`,
+        text: `filter < ${opts.filter} > · f/F filter · ↑↓ scroll · esc close`,
     });
     return lines;
 }
@@ -572,38 +573,41 @@ export function summarizeSamples(samples, mode) {
 }
 const GRAPH_WIDTH = 72;
 const GRAPH_MAX_ROWS = 8;
-/**
- * Bordered history overlay: renderGraph() output with theme colors plus
- * filter/scroll state. ←→ cycles all → model…, ↑↓/PgUp/PgDn scroll the
- * window, esc closes. Read-only — no save path.
- */
+/** Read-only history overlay with agent, model filter and scroll controls. */
 class GaugeGraph {
     theme;
-    samples;
+    pages;
     mode;
     done;
+    initialFilter;
+    pageIdx = 0;
     filterIdx = 0; // 0 = all, else models[filterIdx - 1]
     offset = 0;
-    models;
-    constructor(theme, samples, mode, done, initialFilter) {
+    models = [];
+    constructor(theme, pages, mode, done, initialFilter) {
         this.theme = theme;
-        this.samples = samples;
+        this.pages = pages;
         this.mode = mode;
         this.done = done;
-        this.models = distinctModels(samples);
-        if (initialFilter) {
-            const found = this.models.findIndex((m) => m.toLowerCase() === initialFilter.toLowerCase());
-            if (found >= 0)
-                this.filterIdx = found + 1;
-        }
+        this.initialFilter = initialFilter;
+        this.selectPage(0);
+    }
+    get page() {
+        return this.pages[this.pageIdx];
+    }
+    selectPage(index) {
+        this.pageIdx = (index + this.pages.length) % this.pages.length;
+        this.models = distinctModels(this.page.samples);
+        this.filterIdx = this.models.findIndex((model) => model.toLowerCase() === this.initialFilter) + 1;
+        this.offset = 0;
     }
     get filter() {
         return this.filterIdx === 0 ? "all" : this.models[this.filterIdx - 1];
     }
     get filteredCount() {
         return this.filter === "all"
-            ? this.samples.length
-            : this.samples.filter((s) => sampleLabel(s) === this.filter).length;
+            ? this.page.samples.length
+            : this.page.samples.filter((s) => sampleLabel(s) === this.filter).length;
     }
     handleInput(data) {
         if (matchesKey(data, "escape")) {
@@ -611,12 +615,13 @@ class GaugeGraph {
             return;
         }
         const cycle = this.models.length + 1;
-        if (matchesKey(data, "left")) {
-            this.filterIdx = (this.filterIdx + cycle - 1) % cycle;
-            this.offset = 0;
+        if (matchesKey(data, "left") || matchesKey(data, "right")) {
+            if (this.pages.length > 1) {
+                this.selectPage(this.pageIdx + (matchesKey(data, "left") ? -1 : 1));
+            }
         }
-        else if (matchesKey(data, "right")) {
-            this.filterIdx = (this.filterIdx + 1) % cycle;
+        else if (data === "f" || data === "F") {
+            this.filterIdx = (this.filterIdx + (data === "F" ? cycle - 1 : 1)) % cycle;
             this.offset = 0;
         }
         else if (matchesKey(data, "up")) {
@@ -641,7 +646,7 @@ class GaugeGraph {
         // Row layout: `#12 ` (4) + bar + ` ` + value (8) + ` ` + tag (≤19)
         // + 2 chars margin → barW = innerW − 35.
         const barW = Math.max(10, innerW - 35);
-        const graph = renderGraph(this.samples, {
+        const graph = renderGraph(this.page.samples, {
             mode: this.mode,
             filter: this.filter,
             width: barW,
@@ -666,6 +671,11 @@ class GaugeGraph {
         };
         const lines = [];
         lines.push(border(`╭${"─".repeat(innerW)}╮`));
+        const label = this.page.label.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        const position = ` (${this.pageIdx + 1}/${this.pages.length})`;
+        const navigation = this.pages.length > 1 ? " · ←→ agent" : "";
+        const width = innerW - 1 - visibleWidth(position + navigation);
+        lines.push(row(th.fg("accent", ` ${truncateToWidth(label, width)}${position}${navigation}`)));
         for (const l of graph)
             lines.push(row(paint(l)));
         lines.push(border(`╰${"─".repeat(innerW)}╯`));
@@ -819,7 +829,13 @@ export default function (pi) {
                     ctx.ui.notify(summarizeSamples(samples, settings.measurementMode), "info");
                     return;
                 }
-                await ctx.ui.custom((_tui, theme, _kb, done) => new GaugeGraph(theme, samples, settings.measurementMode, done, rawValue), {
+                const pages = [{ label: "Main agent (/root)", samples }];
+                for (const agent of listSubagents(ctx.sessionManager)) {
+                    const agentSamples = loadSamples(readSubagentBranch(ctx.sessionManager, agent));
+                    if (agentSamples.length > 0)
+                        pages.push({ label: agent.path, samples: agentSamples });
+                }
+                await ctx.ui.custom((_tui, theme, _kb, done) => new GaugeGraph(theme, pages, settings.measurementMode, done, rawValue), {
                     overlay: true,
                     overlayOptions: { anchor: "center", width: GRAPH_WIDTH + 4, maxHeight: "90%" },
                 });

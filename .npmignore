@@ -12,6 +12,9 @@ tsconfig.json
 .vscode/
 .idea/
 .pi/
+cliff.toml
+RELEASE_NOTES.md
+CHANGELOG.md
 
 # Logs / local env / pack artifacts
 *.log
